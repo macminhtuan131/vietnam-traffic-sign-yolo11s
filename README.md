@@ -2,7 +2,16 @@
 
 This folder contains the original YOLO11s traffic-sign workflow and a Colab notebook for the four-class YOLOv8n speed-sign demo.
 
-The Git repository includes the notebooks, dataset class definitions and split lists, and the saved evaluation reports. Place the source images and labels under `vietnamese-traffic-signs/archive/` before training. The historical checkpoints and generated datasets used in the examples are local files.
+The Git repository includes the notebooks, dataset class definitions and split lists, and the saved evaluation reports. The historical checkpoints and generated datasets used in the examples are local files.
+
+## Download the dataset
+
+[Download the dataset ZIP](https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/releases/download/dataset-v1/traffic-signs-dataset.zip). Extract it into `vietnamese-traffic-signs/` in the project folder so the images are at `vietnamese-traffic-signs/archive/images/`. In Colab, run these commands after cloning the repository and changing to the project directory:
+
+```python
+!curl -fL --retry 3 'https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/releases/download/dataset-v1/traffic-signs-dataset.zip' -o /content/traffic-signs-dataset.zip
+!unzip -oq /content/traffic-signs-dataset.zip -d vietnamese-traffic-signs/
+```
 
 ## YOLOv8n speed-sign demo
 
@@ -72,7 +81,7 @@ archive/
 └── classes_vie.txt
 ```
 
-The original dataset had no `split_dataset/` directory. I created one from the 2,776 images that have non-empty matching YOLO labels: 2,220 training images and 556 test images, shuffled with seed 42. The 416 images with no matching label and 24 empty label files are omitted because the notebook expects labeled object-detection samples. If you replace the dataset, regenerate these lists to match it. The notebook points to this included dataset by default. If you move it, edit the configuration cell near the top:
+The current archive includes 3,216 JPEGs and their YOLO label files. The YOLO11s split lists contain 2,552 training images and 639 test images with non-empty labels. If you use a different dataset, regenerate the split lists. If you move the archive, edit the configuration cell near the top:
 
 ```python
 SRC = "/path/to/vietnamese-traffic-signs/archive"
@@ -102,7 +111,7 @@ The notebook now uses local relative paths and sets `BEST_PT` from the actual tr
 
 ## What the notebook does
 
-1. Reads the train and test file lists created for this local dataset and randomly reserves 10% of the listed training files for validation (`VAL_RATIO = 0.1`). These lists are a generated split, rather than the original notebook's official dataset split.
+1. Reads the archive's train and test lists and randomly reserves 10% of the listed training images for validation (`VAL_RATIO = 0.1`).
 2. Counts class instances and identifies heavy and rare classes using `HEAVY_THRESH` and `RARE_THRESH`.
 3. Removes near-duplicate training images among heavy-class-only candidates using perceptual hashing (`PHASH_THRESH`).
 4. Applies augmentation to training images and additional augmentation to images containing rare classes. Validation and test images are not augmented.
@@ -131,7 +140,7 @@ The best checkpoint's test results were:
 | Mean precision | 0.9487 |
 | Mean recall | 0.9593 |
 
-These results use the locally generated split described above. The `0-98` in the notebook filename comes from the original project name.
+These historical results use the [earlier split](https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/tree/b408d32afd507d40b2ad266dac89005fcdbf5f28/vietnamese-traffic-signs/archive/split_dataset) with 2,220 training images and 556 test images. The `0-98` in the notebook filename comes from the original project name.
 
 - Best trained weights (local): `runs/detect/train/weights/best.pt`
 - [Training history](runs/detect/train/results.csv)
