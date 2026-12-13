@@ -1,0 +1,10 @@
+{
+  "split": "test",
+  "images": 556,
+  "epochs": 54,
+  "weights": "runs/detect/train/weights/best.pt",
+  "map50": 0.9738452601338796,
+  "map50_95": 0.7638815025581532,
+  "precision": 0.9487090682425636,
+  "recall": 0.9592570378576969
+}
