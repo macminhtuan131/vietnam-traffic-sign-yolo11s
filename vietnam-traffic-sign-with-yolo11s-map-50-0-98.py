@@ -108,6 +108,7 @@ with open(f"{SPLIT_SRC}/train_files.txt") as f:
 with open(f"{SPLIT_SRC}/test_files.txt") as f:
     test_files = [l.strip() for l in f.readlines()]
 
+random.seed(42)
 random.shuffle(train_files_all)
 
 n_val = int(len(train_files_all) * VAL_RATIO)
@@ -211,11 +212,10 @@ with open(f"{SRC}/classes_vie.txt", encoding="utf-8") as f:
 
 
 light_tf_list = [
-    A.HorizontalFlip(p=0.5),
+    A.RandomBrightnessContrast(p=0.3),
 ]
 
 strong_tf_list = [
-    A.HorizontalFlip(p=0.5),
     A.Rotate(limit=12, p=0.5),
     A.RandomBrightnessContrast(p=0.4),
     A.GaussianBlur(blur_limit=(3,5), p=0.2),
@@ -402,9 +402,14 @@ model.train(
     batch=12,
     optimizer="AdamW",
     lr0=0.001,
-    mosaic=0.3,
+    cos_lr=True,
+    fliplr=0.0,
+    flipud=0.0,
+    erasing=0.0,
+    mosaic=0.8,
     close_mosaic=10,
     patience=15,
+    seed=42,
     device=0,
     verbose=False,
     workers=2,
@@ -445,9 +450,10 @@ import matplotlib.pyplot as plt
 model = YOLO(BEST_PT)
 
 # 2. Inference function
-def run_inference(image_path, conf=0.25):
+def run_inference(image_path, conf=0.25, imgsz=1280):
     results = model.predict(
         source=image_path,
+        imgsz=imgsz,
         conf=conf,
         save=False,
         verbose=False

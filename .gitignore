@@ -10,6 +10,7 @@ __pycache__/
 /artifacts/
 /dataset_yolo/*
 !/dataset_yolo/dataset.yaml
+/dataset_yolo_v2/
 /vietnamese-traffic-signs/archive/images/
 /vietnamese-traffic-signs/archive/labels/
 
