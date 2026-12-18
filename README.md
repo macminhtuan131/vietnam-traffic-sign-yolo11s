@@ -1,159 +1,223 @@
-# Vietnamese Traffic Sign Detection with YOLO11s
+# Nhận diện Biển báo Giao thông Việt Nam với YOLO11s (61 lớp)
 
-This folder contains the original YOLO11s traffic-sign workflow and a Colab notebook for the four-class YOLOv8n speed-sign demo.
+Dự án phát hiện biển báo giao thông Việt Nam phục vụ bài toán **TSR (Traffic Sign Recognition)** và hướng tới hệ thống hỗ trợ kiểm soát tốc độ thông minh **ISA (Intelligent Speed Assistance)**.
 
-The Git repository includes the notebooks, dataset class definitions and split lists, and the saved evaluation reports. The historical checkpoints and generated datasets used in the examples are local files.
+Repo đã bao gồm sẵn bộ trọng số **`weights/yolo11s_v3_best.pt`** (`18,4 MB`, **61 lớp**: 52 biển báo Việt Nam + 8 mức tốc độ mở rộng `10/20/30/70/90/100/110/120 km/h` + biển `STOP`), giúp bạn **clone về là chạy nhận diện được ngay** trên ảnh, thư mục ảnh hoặc webcam laptop mà không cần tải thêm dataset nặng.
 
-## Download the dataset
+---
 
-[Download the dataset ZIP](https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/releases/download/dataset-v1/traffic-signs-dataset.zip). Extract it into `vietnamese-traffic-signs/` in the project folder so the images are at `vietnamese-traffic-signs/archive/images/`. In Colab, run these commands after cloning the repository and changing to the project directory:
+## Mục lục
+1. [Bắt đầu nhanh (Clone & Nhận diện ngay)](#1-bắt-đầu-nhanh-clone--nhận-diện-ngay)
+2. [Tải Dataset (chỉ cần khi muốn train lại)](#2-tải-dataset-chỉ-cần-khi-muốn-train-lại)
+3. [Huấn luyện & Đánh giá với `train_yolo11s.py`](#3-huấn-luyện--đánh-giá-với-train_yolo11spy)
+4. [Kết quả đánh giá (`yolo11s_v3` — 61 lớp)](#4-kết-quả-đánh-giá-yolo11s_v3--61-lớp)
+5. [Các quy trình bổ sung (YOLOv8n Colab & Notebook gốc)](#5-các-quy-trình-bổ-sung-yolov8n-colab--notebook-gốc)
+6. [Cấu trúc thư mục dự án](#6-cấu-trúc-thư-mục-dự-án)
 
-```python
-!curl -fL --retry 3 'https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/releases/download/dataset-v1/traffic-signs-dataset.zip' -o /content/traffic-signs-dataset.zip
-!unzip -oq /content/traffic-signs-dataset.zip -d vietnamese-traffic-signs/
+---
+
+## 1. Bắt đầu nhanh (Clone & Nhận diện ngay)
+
+### Bước 1: Clone repository
+```bash
+git clone https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s.git
+cd vietnam-traffic-sign-yolo11s
 ```
 
-## YOLOv8n speed-sign demo
+### Bước 2: Tạo môi trường ảo Python (khuyên dùng Python 3.10–3.12)
 
-1. Put `prepare_speed_dataset.py` and `vietnamese-traffic-signs/archive/` under the project folder in Google Drive. Open [the training notebook](train-yolov8n-speed-colab.ipynb) in Colab, enable a GPU, and set `PROJECT` to that folder.
-2. Run the notebook to fine-tune `yolov8n.pt` on the 40, 50, 60, and 80 km/h classes at `imgsz=640`. Preparation groups near-duplicate images with perceptual hashes before splitting. Review the split manifest when evaluating scene coverage.
-3. Download `yolov8n-speed.onnx` from the notebook's `artifacts/` output and preview it on the laptop. Install `ultralytics==8.4.175` and `onnxruntime` in the laptop's Python environment, then start the camera preview:
+**Ubuntu / macOS:**
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
 
+**Windows (PowerShell):**
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+```
+
+### Bước 3: Cài đặt thư viện theo phần cứng của bạn
+
+- **Trường hợp A — Laptop chỉ có CPU (chạy detect ảnh / webcam, gọn nhẹ ~200 MB):**
+  ```bash
+  pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+  pip install ultralytics==8.4.175 opencv-python pyyaml pillow
+  ```
+- **Trường hợp B — Máy có GPU NVIDIA (train & suy luận tốc độ cao):**
+  File [requirements.txt](requirements.txt) dùng PyTorch CUDA 13.0 (đã chạy trên RTX 4080). Nếu máy dùng phiên bản CUDA khác, hãy lấy lệnh cài PyTorch phù hợp từ [PyTorch Get Started](https://pytorch.org/get-started/locally/), sau đó cài các gói còn lại:
+  ```bash
+  pip install -r requirements.txt
+  ```
+
+### Bước 4: Chạy nhận diện ngay
+
+#### A. Nhận diện cả một thư mục ảnh bằng `eval_folder.py`
+Script [eval_folder.py](eval_folder.py) mặc định nạp `weights/yolo11s_v3_best.pt`, tự chọn GPU/CPU, bật `agnostic_nms=True` (tránh trùng box đa nhãn), in kết quả cả ngưỡng chính (`>= 0.25`) lẫn ngưỡng thấp (`0.10–0.25`), và lưu ảnh đã vẽ box vào `runs/detect/<--name>/`:
+
+```bash
+# Chạy cơ bản trên một thư mục ảnh
+python eval_folder.py --source "/duong/dan/thu_muc_anh" --name ket_qua_test
+
+# Lọc bỏ các biển quá nhỏ (< 25px) để giảm nhiễu xa khi mô phỏng ISA
+python eval_folder.py --source "/duong/dan/thu_muc_anh" --min-size 25 --name ket_qua_isa
+
+# Nếu test ảnh chụp màn hình Google Maps / Street View có thanh UI xung quanh
+python eval_folder.py --source "/duong/dan/anh_street_view" --crop-ui --name ket_qua_crop_ui
+```
+
+#### B. Nhận diện 1 ảnh hoặc video `.mp4` bằng CLI Ultralytics
+```bash
+yolo predict model=weights/yolo11s_v3_best.pt source="duong/dan/anh_hoac_video.mp4" imgsz=1280 conf=0.25 agnostic_nms=True save=True
+```
+
+#### C. Chạy realtime trên webcam laptop (`source=0`)
+```bash
+yolo predict model=weights/yolo11s_v3_best.pt source=0 imgsz=640 conf=0.45 agnostic_nms=True show=True
+```
+
+> [!IMPORTANT]
+> **3 lưu ý khi chạy trên webcam laptop:**
+> 1. **Tăng FPS trên CPU laptop:** Nếu chạy trực tiếp `.pt` bằng CPU bị chậm (~4–7 FPS), hãy export sang **ONNX** hoặc **OpenVINO** (rất hợp với CPU Intel) ở `imgsz=640` để tăng tốc gấp 2–4 lần:
+>    ```bash
+>    yolo export model=weights/yolo11s_v3_best.pt format=onnx imgsz=640
+>    # Sau đó chạy webcam bằng file ONNX vừa tạo:
+>    yolo predict model=weights/yolo11s_v3_best.onnx source=0 imgsz=640 conf=0.45 agnostic_nms=True show=True
+>    ```
+> 2. **Tuyệt đối KHÔNG lật gương ảnh (`cv2.flip`) trước khi đưa vào model:** `yolo11s_v3` được train với `fliplr=0.0` để phân biệt đúng chữ số tốc độ (`40/50/60/80`) và biển rẽ trái/phải.
+> 3. **Khi nối điều khiển xe thật/mô hình:** Nên kết hợp lọc kích thước (`>= 30 px`) và xác nhận ổn định qua 3–5 frame liên tiếp trước khi phát lệnh tốc độ.
+
+---
+
+## 2. Tải Dataset (chỉ cần khi muốn train lại)
+
+Repo Git chỉ lưu metadata ([dataset_yolo_v3/dataset.yaml](dataset_yolo_v3/dataset.yaml), [split_manifest.csv](dataset_yolo_v3/split_manifest.csv)) để giữ dung lượng nhẹ. Toàn bộ ảnh được lưu trên **GitHub Releases**.
+
+### Phương án A — Dataset v3 (Khuyến nghị: 61 lớp, 15.000 ảnh)
+Bộ dữ liệu đã gộp nguồn biển báo Việt Nam + nguồn mở rộng biển tốc độ/STOP, chia nhóm chống rò rỉ frame liên tiếp (`4.059` nhóm độc lập), không lật ngang ảnh, có mô phỏng mờ sương nhẹ và copy-paste cân bằng bối cảnh ven đường (`13.410` train / `807` valid / `783` test):
+
+```bash
+curl -fL --retry 3 -O https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/releases/download/dataset-v3/dataset-yolo-v3-train.zip
+curl -fL --retry 3 -O https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/releases/download/dataset-v3/dataset-yolo-v3-val-test-meta.zip
+curl -fL --retry 3 -O https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/releases/download/dataset-v3/SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt
+unzip -oq dataset-yolo-v3-train.zip
+unzip -oq dataset-yolo-v3-val-test-meta.zip
+```
+*(Sau khi giải nén, các file nằm sẵn trong `dataset_yolo_v3/`.)*
+
+### Phương án B — Dataset v1 (Archive gốc 52 lớp Việt Nam, 3.216 ảnh)
+Chỉ cần tải nếu bạn muốn tự chạy lại bước tiền xử lý từ ảnh thô ban đầu:
+
+```bash
+curl -fL --retry 3 'https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/releases/download/dataset-v1/traffic-signs-dataset.zip' -o traffic-signs-dataset.zip
+unzip -oq traffic-signs-dataset.zip -d vietnamese-traffic-signs/
+```
+Cấu trúc thư mục nguồn sau khi giải nén:
+```text
+vietnamese-traffic-signs/archive/
+├── images/
+├── labels/
+├── split_dataset/
+└── classes_vie.txt
+```
+
+---
+
+## 3. Huấn luyện & Đánh giá với `train_yolo11s.py`
+
+Script [train_yolo11s.py](train_yolo11s.py) đảm nhiệm toàn bộ quy trình chuẩn bị dữ liệu sạch, huấn luyện và đánh giá trên tập `test`.
+
+### Train trực tiếp từ `dataset_yolo_v3` đã tải về
+```bash
+python train_yolo11s.py --dst dataset_yolo_v3 --skip-prepare --device 0 --epochs 80 --batch 12 --imgsz 960 --name yolo11s_v3
+```
+*(Đổi `--device cpu` nếu chạy CPU; giảm `--batch 8` nếu GPU có VRAM nhỏ hơn 12 GB.)*
+
+### Dựng lại dataset từ ảnh thô (`--prepare-only`)
+- **Chỉ dùng archive Việt Nam (52 lớp → `dataset_yolo_v2`):**
+  ```bash
+  python train_yolo11s.py --src vietnamese-traffic-signs/archive --dst dataset_yolo_v2 --prepare-only
+  ```
+- **Gộp thêm bộ tốc độ/STOP ngoài (`61 lớp → dataset_yolo_v3`):**
+  ```bash
+  python train_yolo11s.py --src vietnamese-traffic-signs/archive --extra-car /duong/dan/car --dst dataset_yolo_v3 --prepare-only
+  ```
+
+### Các cải tiến chính trong pipeline `v3`
+- **Loại bỏ hoàn toàn lật ngang/dọc:** Tắt `A.HorizontalFlip` và đặt `fliplr=0.0`, `flipud=0.0`, `erasing=0.0` để không làm ngược chữ số tốc độ và hướng rẽ.
+- **Chia tách chống rò rỉ dữ liệu:** Gom nhóm bằng `pHash <= 5` và mã track GTSRB trước khi chia `train / valid / test`, đảm bảo không rò rỉ khung hình liên tiếp giữa các tập.
+- **Giảm thiên lệch vị trí (Copy-Paste Context Debiasing):** Cắt các biển tốc độ & `STOP` từ tập `train` và ghép hòa trộn mềm lên các vị trí ven đường Việt Nam ở nhiều kích thước và góc nén ngang (`0.70–1.10`) kết hợp mô phỏng sương mù nhẹ (`p=0.18`).
+
+---
+
+## 4. Kết quả đánh giá (`yolo11s_v3` — 61 lớp)
+
+Mô hình [weights/yolo11s_v3_best.pt](weights/yolo11s_v3_best.pt) được train **56 epochs** trên NVIDIA RTX 4080 (`imgsz=960`, `batch=12`, `AdamW`, early stopping `patience=20`). Kết quả đo trên **783 ảnh `test` độc lập** (`1.572` boxes, không augment):
+
+| Chỉ số tổng thể (61 lớp) | Giá trị |
+| :--- | ---: |
+| **mAP50** | **0.9745** |
+| **mAP50-95** | **0.7836** |
+| **Mean Precision** | **0.9583** |
+| **Mean Recall** | **0.9366** |
+
+### Kết quả chi tiết nhóm biển tốc độ & `STOP` trên tập `test`
+
+| ID | Lớp biển báo | Instances | Precision | Recall | mAP50 | mAP50-95 |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| `38` | Giới hạn tốc độ (`50km/h`) | 57 | 0.9761 | 0.9649 | **0.9836** | 0.8918 |
+| `39` | Giới hạn tốc độ (`60km/h`) | 138 | 0.9728 | 0.7766 | **0.9585** | 0.7773 |
+| `40` | Giới hạn tốc độ (`80km/h`) | 80 | 0.9507 | 0.6750 | **0.8389** | 0.7458 |
+| `41` | Giới hạn tốc độ (`40km/h`) | 77 | 1.0000 | 0.9562 | **0.9850** | 0.8299 |
+| `53` | Giới hạn tốc độ (`20km/h`) | 53 | 0.9886 | 0.9434 | **0.9891** | 0.8283 |
+| `54` | Giới hạn tốc độ (`30km/h`) | 60 | 0.9328 | 0.9255 | **0.9822** | 0.8812 |
+| `55` | Giới hạn tốc độ (`70km/h`) | 60 | 0.9836 | 1.0000 | **0.9948** | 0.9021 |
+| `56` | Giới hạn tốc độ (`90km/h`) | 30 | 1.0000 | 0.9823 | **0.9950** | 0.8873 |
+| `57` | Giới hạn tốc độ (`100km/h`) | 46 | 1.0000 | 0.7663 | **0.9634** | 0.8735 |
+| `58` | Giới hạn tốc độ (`110km/h`) | 18 | 0.9883 | 1.0000 | **0.9950** | 0.9426 |
+| `59` | Giới hạn tốc độ (`120km/h`) | 46 | 0.8630 | 0.7174 | **0.7362** | 0.6709 |
+| `60` | Dừng lại (`STOP`) | 52 | 0.9952 | 1.0000 | **0.9950** | 0.9381 |
+
+*(Lớp `52 — 10km/h` chỉ có 1 nhóm ảnh nguồn giống nhau nên được giữ toàn bộ trong `train` với 194 box để tránh rò rỉ `test`.)*
+
+- Báo cáo đầy đủ: [metrics.json](runs/detect/yolo11s_v3/metrics.json) | [test_by_class.csv](runs/detect/yolo11s_v3/test_by_class.csv) | [results.png](runs/detect/yolo11s_v3/results.png) | [confusion_matrix_normalized.png](runs/detect/yolo11s_v3/test/confusion_matrix_normalized.png)
+
+> [!NOTE]
+> **Giới hạn thực tế cần lưu ý khi làm bài toán điều khiển tốc độ xe (ISA):**
+> - Model đạt độ tin cậy cao khi biển có kích thước **`>= 35–40 px`** trên khung hình; ở khoảng cách quá xa (`< 20 px`) hoặc góc xiên cực gắt (`> 70°`), chữ số không đủ nét để phân loại ổn định giữa `40/60/80`.
+> - Bộ 61 lớp hiện chưa bao gồm các biển hủy giới hạn / khu dân cư (`DP.134`, `DP.135`, `R.420`, `R.421`) và biển phụ khung giờ (`S.508`); cần bổ sung hoặc kết hợp bản đồ/GPS nếu triển khai điều khiển tốc độ vòng kín.
+
+---
+
+## 5. Các quy trình bổ sung (YOLOv8n Colab & Notebook gốc)
+
+### Demo YOLOv8n 4 lớp tốc độ trên Google Colab → Laptop
+1. Đặt [prepare_speed_dataset.py](prepare_speed_dataset.py) và `vietnamese-traffic-signs/archive/` vào thư mục dự án trên Google Drive, mở [train-yolov8n-speed-colab.ipynb](train-yolov8n-speed-colab.ipynb) trên Colab (bật GPU) để fine-tune 4 lớp `40 / 50 / 60 / 80 km/h` ở `imgsz=640` và export `yolov8n-speed.onnx`.
+2. Tải file `.onnx` về laptop và chạy trực tiếp qua camera theo thiết kế trong [0001-suy-luan-tren-laptop.md](docs/adr/0001-suy-luan-tren-laptop.md):
    ```bash
    yolo predict model=yolov8n-speed.onnx source=0 imgsz=640 show=True
    ```
 
-The notebook exports the ONNX checkpoint, per-class test metrics, training history, and split manifest. Set `TRAIN_YOLO11S_BASELINE = True` to retrain YOLO11s on the same training groups and compare both models against the same test split. The historical YOLO11s metrics use the earlier split.
+### Notebook YOLO11s gốc (bản lưu trữ lịch sử)
+- [vietnam-traffic-sign-with-yolo11s-map-50-0-98.ipynb](vietnam-traffic-sign-with-yolo11s-map-50-0-98.ipynb) (cùng bản xuất `.py`, `.html`, `.pdf`) lưu lại kết quả chạy ban đầu trên split cũ (`mAP50 = 0.9738`, xem [runs/detect/val/metrics.json](runs/detect/val/metrics.json)).
 
-## Original YOLO11s workflow
+---
 
-The archived Jupyter notebook prepares the broader Vietnamese traffic-sign dataset, trains and evaluates the YOLO11s detector, and previews a prediction. The `.py` and `.html` files are exports of the local workflow. The PDF is the original archived export.
+## 6. Cấu trúc thư mục dự án
 
-## Project files
-
-- `vietnam-traffic-sign-with-yolo11s-map-50-0-98.ipynb` — interactive notebook.
-- `vietnam-traffic-sign-with-yolo11s-map-50-0-98.py` — Python export.
-- `vietnam-traffic-sign-with-yolo11s-map-50-0-98.html` — browser-friendly export.
-- `vietnam-traffic-sign-with-yolo11s-map-50-0-98.pdf` — original archived printable export.
-- `requirements.txt` — installed versions of the project dependencies, including CUDA-enabled PyTorch.
-
-## Run on Ubuntu
-
-The notebook was authored for Kaggle and has been configured here to use the included dataset on Ubuntu. Create a Python environment and run it from this project folder.
-
-### 1. Install system requirements
-
-Python 3.10 or newer is recommended (the notebook metadata reports Python 3.12). Install Python, venv support, and pip if they are not already available:
-
-```bash
-sudo apt update
-sudo apt install -y python3 python3-venv python3-pip
-```
-
-For GPU training, install a compatible NVIDIA driver and CUDA-enabled PyTorch build for your GPU before installing Ultralytics. Follow the [PyTorch install selector](https://pytorch.org/get-started/locally/) for the appropriate command. CPU-only execution works by setting `device="cpu"` in the training cell, but will take substantially longer.
-
-### 2. Create and activate a virtual environment
-
-From this project folder:
-
-```bash
-cd /home/tuanmac/vietnam-traffic-sign-yolo11s
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -m ipykernel install --user --name vietnam-traffic-yolo --display-name "Python (Vietnam Traffic YOLO)"
-```
-
-Dependencies are installed before running the notebook. The saved requirements use the CUDA 13.0 PyTorch build used on this machine's RTX 4080; choose the appropriate PyTorch build for a different machine using the install selector above.
-
-### 3. Put the dataset in the expected layout
-
-The notebook expects the source images and labels alongside the class names and split lists in this layout:
-
-```text
-archive/
-├── images/
-├── labels/
-├── split_dataset/
-│   ├── train_files.txt
-│   └── test_files.txt
-└── classes_vie.txt
-```
-
-The current archive includes 3,216 JPEGs and their YOLO label files. The YOLO11s split lists contain 2,552 training images and 639 test images with non-empty labels. If you use a different dataset, regenerate the split lists. If you move the archive, edit the configuration cell near the top:
-
-```python
-SRC = "/path/to/vietnamese-traffic-signs/archive"
-```
-
-`SRC` must point directly to the `archive` directory. The code expects `.jpg` image filenames, a same-basename `.txt` YOLO label for each image, and class IDs listed in `classes_vie.txt`.
-
-### 4. Open and run the notebook
-
-Start JupyterLab from the project folder:
-
-```bash
-cd /home/tuanmac/vietnam-traffic-sign-yolo11s
-source .venv/bin/activate
-jupyter lab
-```
-
-Open `vietnam-traffic-sign-with-yolo11s-map-50-0-98.ipynb`, select the `Python (Vietnam Traffic YOLO)` kernel, and run the cells from top to bottom. The notebook creates `dataset_yolo/`, trains the model, evaluates on the test split, and runs an example prediction.
-
-The notebook has already been executed locally and contains its results. You can open it to inspect the outputs without running training again. Before repeating preprocessing, move the existing `dataset_yolo/` directory aside so the output directory starts empty. Preprocessing writes into existing directories and does not remove samples from earlier runs; the randomized validation split can change between runs.
-
-In the training cell, set `device=0` when a supported GPU is available. For CPU-only use, change it to `device="cpu"`. Training parameters such as `imgsz=832`, `epochs=70`, and `batch=12` are in that cell; reduce image size or batch size if memory is insufficient.
-
-### 5. Update evaluation and inference paths
-
-The notebook now uses local relative paths and sets `BEST_PT` from the actual training run directory. The example inference uses `0009.jpg` from the included dataset. Keep Jupyter's working directory at this project folder so `SRC` and `dataset_yolo/` resolve correctly.
-
-## What the notebook does
-
-1. Reads the archive's train and test lists and randomly reserves 10% of the listed training images for validation (`VAL_RATIO = 0.1`).
-2. Counts class instances and identifies heavy and rare classes using `HEAVY_THRESH` and `RARE_THRESH`.
-3. Removes near-duplicate training images among heavy-class-only candidates using perceptual hashing (`PHASH_THRESH`).
-4. Applies augmentation to training images and additional augmentation to images containing rare classes. Validation and test images are not augmented.
-5. Writes the processed YOLO dataset and `dataset_yolo/dataset.yaml`.
-6. Fine-tunes `yolo11s.pt`, evaluates the test split, reports mAP/precision/recall, and demonstrates inference.
-
-The validation split is randomized and the notebook does not set a random seed, so a fresh run can produce a different split and results. The perceptual-hash deduplication compares candidate images pairwise and may be slow on large datasets.
-
-## Outputs
-
-- `dataset_yolo/` — prepared train, valid, and test images/labels plus `dataset.yaml`.
-- `runs/detect/train*/` — Ultralytics training results, plots, metrics, and model weights, including `weights/best.pt`.
-
-The dataset and training output can require substantial disk space. Keep the source dataset available while preprocessing and use a GPU for practical training speed.
-
-## Completed local run
-
-The full notebook completed on Ubuntu with Python 3.12 and an NVIDIA RTX 4080 on 2026-10-11. Training stopped after 54 epochs under `patience=15`; epoch 39 produced the best validation checkpoint. Preprocessing removed 19 near-duplicates and generated 6,689 augmented training images, 222 validation images, and 556 test images.
-
-The best checkpoint's test results were:
-
-| Metric | Value |
-| --- | ---: |
-| mAP50 | 0.9738 |
-| mAP50-95 | 0.7639 |
-| Mean precision | 0.9487 |
-| Mean recall | 0.9593 |
-
-These historical results use the [earlier split](https://github.com/macminhtuan131/vietnam-traffic-sign-yolo11s/tree/b408d32afd507d40b2ad266dac89005fcdbf5f28/vietnamese-traffic-signs/archive/split_dataset) with 2,220 training images and 556 test images. The `0-98` in the notebook filename comes from the original project name.
-
-- Best trained weights (local): `runs/detect/train/weights/best.pt`
-- [Training history](runs/detect/train/results.csv)
-- [Test metrics](runs/detect/val/metrics.json)
-
-To predict with the existing model, activate the environment and run:
-
-```bash
-cd /home/tuanmac/vietnam-traffic-sign-yolo11s
-source .venv/bin/activate
-yolo predict model=runs/detect/train/weights/best.pt source=vietnamese-traffic-signs/archive/images/0009.jpg imgsz=832 conf=0.25 save=True
-```
-
-Run these commands from the project folder, rather than `~`. This selects the project's `.venv` and resolves the model and image paths correctly. If you move the project, change the `cd` path accordingly.
-
-For your own image, replace the `source` path. Prediction outputs are saved under a new `runs/detect/predict*/` directory.
+| Thành phần | Mô tả |
+| :--- | :--- |
+| [weights/yolo11s_v3_best.pt](weights/yolo11s_v3_best.pt) | Trọng số YOLO11s v3 (61 lớp) sẵn sàng chạy detect ngay |
+| [eval_folder.py](eval_folder.py) | Script chạy detect & đánh giá nhanh trên cả thư mục ảnh |
+| [train_yolo11s.py](train_yolo11s.py) | Pipeline dựng dataset chống rò rỉ, copy-paste, train và đánh giá |
+| [dataset_yolo_v3/](dataset_yolo_v3/dataset.yaml) | Metadata 61 lớp (`dataset.yaml`, `split_manifest.csv`); ảnh tải từ Release `dataset-v3` |
+| [runs/detect/yolo11s_v3/](runs/detect/yolo11s_v3/metrics.json) | Chỉ số, lịch sử train, đường cong PR/F1 và confusion matrix của bản `v3` |
+| [prepare_speed_dataset.py](prepare_speed_dataset.py) | Script tách 4 lớp tốc độ dùng cho demo Colab |
+| [train-yolov8n-speed-colab.ipynb](train-yolov8n-speed-colab.ipynb) | Notebook Colab train YOLOv8n + export ONNX |
+| [Ke_Hoach_Du_An_ISA_Bien_Bao_Toc_Do.docx](Ke_Hoach_Du_An_ISA_Bien_Bao_Toc_Do.docx) | Tài liệu phân tích biển báo & lộ trình xây dựng hệ thống ISA 6 giai đoạn |
+| [docs/adr/0001-suy-luan-tren-laptop.md](docs/adr/0001-suy-luan-tren-laptop.md) | Ghi chú kiến trúc: train trên Colab/GPU, suy luận trên laptop |
+| [GLOSSARY.md](GLOSSARY.md) | Thuật ngữ dự án |
