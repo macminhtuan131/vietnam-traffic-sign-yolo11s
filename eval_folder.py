@@ -38,7 +38,7 @@ def crop_ui_margins(image_bgr):
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run YOLO evaluation on an image folder.")
-    parser.add_argument("--weights", default="runs/detect/train/weights/best.pt")
+    parser.add_argument("--weights", default="weights/yolo11s_v3_best.pt")
     parser.add_argument("--source", default="/home/tuanmac/Bộ ảnh nhận diện")
     parser.add_argument("--imgsz", type=int, default=1280)
     parser.add_argument("--conf", type=float, default=0.25)
@@ -47,7 +47,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--crop-ui",
         action="store_true",
-        help="Crop browser/Street View chrome margins (top 10%, bottom 8%, left 22%) before inference.",
+        help="Crop browser/Street View chrome margins (top 10%%, bottom 8%%, left 22%%) before inference.",
+    )
+    parser.add_argument(
+        "--no-agnostic-nms",
+        action="store_true",
+        help="Disable class-agnostic NMS (enabled by default to suppress multi-label duplicates).",
+    )
+    parser.add_argument(
+        "--min-size",
+        type=int,
+        default=0,
+        help="Filter out predicted boxes with min(width, height) < min-size pixels (0 disables).",
     )
     parser.add_argument("--name", default="eval_folder")
     return parser
@@ -78,11 +89,14 @@ def main() -> None:
 
     predict_conf = min(args.conf, args.borderline_conf)
 
-    print(
+    header = (
         f"Evaluating {len(images)} image(s) from {source_dir} | weights={weights_path} | "
         f"imgsz={args.imgsz} | conf={args.conf:.2f} | borderline>={args.borderline_conf:.2f} | "
-        f"device={device} | crop_ui={args.crop_ui}"
+        f"device={device} | crop_ui={args.crop_ui} | agnostic_nms={not args.no_agnostic_nms}"
     )
+    if args.min_size > 0:
+        header += f" | min_size={args.min_size}"
+    print(header)
 
     for img_path in images:
         img = cv2.imread(str(img_path))
@@ -98,6 +112,7 @@ def main() -> None:
             source=infer_img,
             imgsz=args.imgsz,
             conf=predict_conf,
+            agnostic_nms=not args.no_agnostic_nms,
             device=device,
             save=False,
             verbose=False,
@@ -115,27 +130,31 @@ def main() -> None:
         label_lines: list[str] = []
 
         boxes = result.boxes
-        strong_indices: list[int] = []
+        keep_strong: list[bool] = []
         if boxes is not None and len(boxes) > 0:
             confs = boxes.conf.tolist()
             clss = [int(c) for c in boxes.cls.tolist()]
             xyxys = boxes.xyxy.tolist()
             xywhns = boxes.xywhn.tolist()
 
-            for idx, (cid, score, (x1, y1, x2, y2), (xc, yc, bw, bh)) in enumerate(
-                zip(clss, confs, xyxys, xywhns)
-            ):
-                cname = names.get(cid, str(cid))
+            for cid, score, (x1, y1, x2, y2), (xc, yc, bw, bh) in zip(clss, confs, xyxys, xywhns):
                 pw, ph = int(round(x2 - x1)), int(round(y2 - y1))
+                if args.min_size > 0 and min(pw, ph) < args.min_size:
+                    keep_strong.append(False)
+                    continue
+
+                cname = names.get(cid, str(cid))
                 entry = f"c{cid} ({cname}) conf={score:.3f} size={pw}x{ph}px"
                 if score >= args.conf:
                     strong_dets.append(entry)
-                    strong_indices.append(idx)
+                    keep_strong.append(True)
                     label_lines.append(f"{cid} {xc:.6f} {yc:.6f} {bw:.6f} {bh:.6f} {score:.4f}")
-                elif score >= args.borderline_conf:
-                    borderline_dets.append(entry)
+                else:
+                    keep_strong.append(False)
+                    if score >= args.borderline_conf:
+                        borderline_dets.append(entry)
 
-            strong_mask = boxes.conf >= args.conf
+            strong_mask = torch.tensor(keep_strong, dtype=torch.bool, device=boxes.conf.device)
             annotated = result[strong_mask].plot()
         else:
             annotated = infer_img
